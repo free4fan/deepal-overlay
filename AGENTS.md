@@ -40,6 +40,12 @@
   (суперсет: новые строки дописываются, старые не трогаются).
 - Профиль: `app/src/main/assets/view_profiles.json` (sp/sl/g/btn/p —
   единственное, что рантайм читает из него).
+- **Свежий APK Deepal — без участия пользователя**:
+  `python3 tools/fetch_deepal_apk.py [--download OUT]` — сам находит
+  актуальную версию (страница app-download → env.js → API
+  `app-api.deepal.com.cn/version/appapi/v1/grayRelease/findLastVersion`)
+  и скачивает официальный APK с md5. Проверено 12-21: вернул ровно
+  пользовательский URL v1.10.7/1919, md5 совпал.
 - Пайплайн словарей: `tools/extract_strings.py` (aapt2-дамп APK) →
   `tools/translate_batch.py` (Google-сырьё; env `INPUT_FILE`,
   `DICT_ZH_EN`, `DICT_ZH_RU`) → **ручная чистка** (LLM-перевод не
