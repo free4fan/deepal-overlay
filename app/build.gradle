@@ -10,8 +10,8 @@ android {
         applicationId "com.walter.overlay"
         minSdk 26
         targetSdk 34
-        versionCode 125
-        versionName "2.10.73"
+        versionCode 126
+        versionName "2.10.74"
     }
 
     buildTypes {

@@ -6,6 +6,30 @@
 dark_overlay=off).
 
 ## Активные
+- **Т-56. Deepal v1.10.7 (code 1919) — словари +601, версионный аудит
+  (12-21, запрос «скачай новую версию и обнови словари»; билд 126/2.10.74).**
+  APK: официальный (ссылку дал пользователь, files.deepal.com.cn), md5
+  `2848589c8d4386efba53bea8530b8b5a` = листинг магазина (1919). Словари
+  data-only: EN 5100→5701, RU 5101→5702 (+601); пайплайн T-50
+  (extract→translate_batch 601/601, 0 ошибок→ручная чистка 432 записи).
+  Аудит чистки: форматтеры 0 (было 4), бренд 深蓝 0 (было 8), CJK 0;
+  существующие записи не тронуты (0 lost/0 changed; 7 затёртых
+  FIX-таблицей откатаны). Конвенции первых встреч: автобренды
+  (BAIC/BYD/GAC/Voyah/Avatr/AITO/Luxeed/Stelato/Maextro/Seres/
+  FangChengBao/Chery/JAC/Dongfeng Mengshi), 元/度=юань/кВт·ч, 即插即充=
+  Plug and Charge, 领航辅助=Pilot Assist, 行程轨迹=трек поездки. GONE 455
+  не удаляем (суперсет). Версионный аудит v1.10.4→1.10.7: layout id
+  8200→9221 (+1095/−74), layout-файлы 2400→2544 (+163/−19: ADS/платежи
+  ads_*/adsc_*/activity_payment_detail; −19 = старый RDA/RPA). Профиль:
+  0 изменений — 2 sp-сдвига (page_title 16.3→18.0, file_name_tv
+  16.5→14.0): профиль хранит старые sp, оверлей app-сп не читает;
+  16 sp-gains (12.0–18.5) при profile sp=None → остаётся эстимейт;
+  12 sl-инверсий (True→False) — профиль фиксирует sl:1, startLockedIds
+  строится только из профиля. Gates: self-diff 171/171, sweep PASS
+  exit=0 (0 unknown/4 known-bounded/39 mirror floor). Live: PENDING
+  (телефон оффлайн 12-21, «No route to host») — поставить v1.10.7 +
+  126, проверить новые экраны ADS/платежей/parking + регрессия 11
+  экранов по T-50-протоколу.
 - **Т-55. Код-ревью T-52/53/54 (ub-mode, 11-20) — ЗАКРЫТО (11-20,
   device-верификация).** (1) Баг T-54: `R.string.error_prefix +
   e.getMessage()` в fallback-toast = int-ресурс-ид + строка →
