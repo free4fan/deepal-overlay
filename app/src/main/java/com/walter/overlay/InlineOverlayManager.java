@@ -13,6 +13,7 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.TextView;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -121,6 +122,12 @@ public class InlineOverlayManager {
     private final WindowManager windowManager;
     private final Set<String> startLockedIds;
     private final Map<String, Integer> realFontSp;
+    // Last reconcile specs list: the async showTranslation path (batch
+    // translations, TranslationService) needs sibling context (neighbor
+    // clamp, gapBelow, row centering) — without it the first pill of a
+    // dict-miss node is placed blind and jumps on the next reconcile
+    // (T-60, review Minor-6).
+    private volatile List<OverlaySpec> lastSpecs = new ArrayList<>();
     // Step-4: the single per-id alignment verdict (see ProfileAlign). Frame 1
     // wires it into computeLayout's single-line placement: PROFILE_CENTER
     // beats the px gates; PROFILE_START is what isStartLocked already is;
@@ -281,6 +288,7 @@ public class InlineOverlayManager {
      * (no remove/recreate), so scrolling does not cause flicker.
      */
     public void reconcile(List<OverlaySpec> specs, boolean wordWrap, float overlayAlpha) {
+        lastSpecs = specs;
         Set<TextView> claimed = new HashSet<>();
         long now = android.os.SystemClock.uptimeMillis();
 
@@ -422,10 +430,18 @@ public class InlineOverlayManager {
             textSizeSp, darkZone, centered, estSourceWidthPx, viewId, clickable);
 
         TextView existing = activeViews.get(key);
+        // sibling context = last reconcile specs minus this node's own old
+        // spec (the identity skip in the guards does not work here: the new
+        // spec is a fresh object sharing the key, and leaving it in would
+        // make row_sibling unconditionally true)
+        List<OverlaySpec> sib = new ArrayList<>(lastSpecs.size());
+        for (OverlaySpec s : lastSpecs) {
+            if (!s.key.equals(key)) sib.add(s);
+        }
         if (existing != null) {
-            apply(existing, spec, wordWrap, overlayAlpha, null);
+            apply(existing, spec, wordWrap, overlayAlpha, sib);
         } else {
-            existing = create(spec, wordWrap, overlayAlpha, null);
+            existing = create(spec, wordWrap, overlayAlpha, sib);
             if (existing == null) return;
             activeViews.put(key, existing);
         }
