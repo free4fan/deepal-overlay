@@ -429,7 +429,7 @@ def compute_layout(s, word_wrap, siblings, ctx, trail=None, allow_deep=True,
                         and implied >= 2.5 and shown >= jf(implied - 0.6))
             single_node = (est > 0 and estimate_px > 0
                            and s.h <= jf(1.9 * estimate_px))
-            wrap_w = min(fit_w, s.w) if (tall and complete) else fit_w
+            wrap_w = min(fit_w, s.w) if tall else fit_w
             fs = text_px
             wl = 0
             while fs >= jf(9.0 * d):              # WRAP_FLOOR_SP px
@@ -803,7 +803,8 @@ def compute_layout(s, word_wrap, siblings, ctx, trail=None, allow_deep=True,
             up_x = t.x + up["ddx"]
             if up_x + up["width"] <= x:
                 continue
-            g = y_top - t_bottom
+            up_y = t.y + up["ddy"]
+            g = y_top - max(t_bottom, up_y + up["height"])
             if g < gap_above:
                 gap_above = g
         if row_sibling:

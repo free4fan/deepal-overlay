@@ -6,25 +6,37 @@
 dark_overlay=off).
 
 ## Активные
-- **Т-59. Геометрия-фиксы из код-ревью (12-30, из T-58 ревьюера-2):
-  overlap-guard строки, sim-vs-draw ширина tallIconBox, siblings в
-  async showTranslation, wiring PROFILE_BTN в гейт (F).**
-  ВАЖНО (правило 6): геометрия и словарь — разные релизы; эти правки
-  меняют ddy/высоты пилюль → mirror-sync (tools/density_sweep_mir.py —
-  byte-port формулы) + re-baseline golden с per-node attribution всех
-  ddy-движений + sweep/self-diff до ship. Фиксы: (1) guard центровки
-  строки меряет `g = yTop - sBottom` (низ NODE) вместо низа ПИЛЮЛИ
-  выше (`upY + up.height`; мёртвый `upY` в InlineOverlayManager ~1417
-  доказывает интент) → overlap до ~2 строк в стеках колонок;
-  (2) tallIconBox&&!completeBlock: wrapW=fitW при draw
-  min(fitW,spec.width) → sim 1 строка при фактических 2+ → клип
-  последней строки без ellipsis (узкая полоса
-  (spec.width−2padH, fitW−2padH)); (3) async showTranslation
-  (TranslationService ~1246) звонит с siblings=null → первая пилюля
-  dict-miss узла без neighbor-клампов → visible jump до следующего
-  reconcile; (4) PROFILE_BTN computed но не consumed (только
-  PROFILE_CENTER в ~1349) — wiring = геометрия, сейчас comment
-  помечен reserved.
+- **Т-60. Позиционирование из ревью (12-30, отложено из T-59):
+  siblings в async showTranslation + wiring PROFILE_BTN в гейт (F).**
+  (1) Minor-6 ревьюера-2: TranslationService ~1246 звонит
+  inlineManager.showTranslation с siblings=null → первая пилюля
+  dict-miss-узла без neighbor-клампов/gapBelow/row-центрирования →
+  visible jump до следующего reconcile (≤3s watchdog). Фикс: stash
+  последнего specs-list в InlineOverlayManager и передавать как
+  siblings из showTranslation (или отложить позиционирование до
+  reconcile).
+  (2) PROFILE_BTN computed но не consumed (alignFor consulted только
+  для PROFILE_CENTER в ~1349): wiring в решение гейта (F) = goal
+  step-4 («один decision point»); сегодня behaviorally ok ((F) ловит
+  tvNegative/tvPositive геометрически), но comment/enum обещают
+  id-семантику. Либо wiring + golden-атрибуция, либо честный comment
+  (в T-58 уже помечен reserved). Обе правки меняют позиционирование
+  вне golden-пути → mirror-sync + re-baseline при движении ddy.
+- **Т-59. Геометрия-фиксы из код-ревью (12-30, из T-58 ревьюера-2;
+  билд 129/2.10.77) — ЗАКРЫТО (12-30, live-гейт PASS).**
+  (1) overlap-guard строки мерял низ NODE вместо низа ПИЛЮЛИ (мёртвый
+  `upY` — интент) → стек тёмных боксов до ~2 строк; фикс
+  `upBottom = max(sBottom, upY+up.height)`. (2) tallIconBox:
+  sim wrapW=fitW при draw min(fitW,spec.width) → клип последней
+  строки в полосе (spec.width−2padH, fitW−2padH); фикс
+  `wrapW = tallIconBox ? min : fitW` (на sim-стадии preview всегда
+  null — preview-стадия только при провале симуляции). Mirror-sync
+  в density_sweep_mir.py синхронно. Атрибуция: self-diff 171/171 —
+  0 ddy/height-движений на golden-171 (фиксы на не-golden путях:
+  стеки колонок, полоса плиток); sweep PASS; unit 6/6. Live: стек
+  «Цифровой ключ/Bluetooth» без overlap, плитки без клипа; T-52-
+  сброс подтверждён; FATAL нет. Отложено в T-60: siblings async +
+  PROFILE_BTN wiring.
 - **Т-58. Код-ревью проекта (12-30, запрос «сделай ревью нашего
   проекта, найди баги или улучши существующий код»; билд 128/2.10.76)
   — ЗАКРЫТО (12-30, live-спот-чек).** Три ревьюера-сабагента

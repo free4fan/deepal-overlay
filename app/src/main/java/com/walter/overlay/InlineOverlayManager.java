@@ -823,16 +823,17 @@ public class InlineOverlayManager {
                     && shownLines >= impliedLines - 0.6f;
                 boolean singleLineNode = est > 0 && estimatePx > 0
                     && spec.height <= 1.9f * estimatePx;
-                // A COMPLETE tallBox's pill is drawn at min(fitW, spec.width)
-                // (the width path below), not fitW — simulating at fitW
-                // counts fewer lines than the TextView wraps at the narrower
-                // drawn width, so the last line clips (keyless-driving
-                // dialog: 7 lines budgeted, 8 wrapped at 748px). Simulate the
-                // wrap at the real drawn width for those only; every other
-                // node (a Korgos snippet in a tight icon box wraps at the
-                // wider fitW by design) keeps fitW exactly as before.
-                float wrapW = (tallIconBox && completeBlock)
-                    ? Math.min(fitW, spec.width) : fitW;
+                // Simulate the wrap at the DRAWN width for every tallIconBox
+                // node: the TextView wraps at the window width, which the
+                // width path below sets to min(fitW, spec.width) for
+                // non-preview pills — simulating at the wider fitW counted
+                // fewer lines than wrap and the last line hard-clipped
+                // (keyless-driving dialog: 7 lines budgeted, 8 wrapped at
+                // 748px). The preview caption stage (long-UGC branch below)
+                // only runs when this simulation failed outright, so at this
+                // point preview is always null and the condition mirrors the
+                // drawn-width path exactly (T-58 review).
+                float wrapW = tallIconBox ? Math.min(fitW, spec.width) : fitW;
                 float fs = textSizePx;
                 while (fs >= floorPx && (wrapLines = wrapLineCount(spec.text,
                         wrapW, fs, completeBlock ? WRAP_MAX_LINES
@@ -1418,7 +1419,13 @@ if (ddx == 0 && est > 0 && width > est
                 if (up.hidden) continue;
                 int upX = sX + up.dx, upY = sY + up.dy;
                 if (upX + up.width <= x) continue; // its pill stays left of us
-                int g = yTop - sBottom;
+                // clearance to the upper PILL's drawn bottom, not the node
+                // bottom: a multiline pill overhangs its node by up to
+                // (up.height - s.height) (~2 lines) and that overshoot is
+                // exactly what this guard exists to prevent (dead upY above
+                // was the intent evidence, T-58 review)
+                int upBottom = Math.max(sBottom, upY + up.height);
+                int g = yTop - upBottom;
                 if (g < gapAbove) gapAbove = g;
             }
             if (rowSibling) {

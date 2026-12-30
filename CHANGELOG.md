@@ -1,5 +1,39 @@
 # Changelog
 
+## v2.10.77 (12-30) — T-59: геометрия-фиксы из ревью — overlap-guard строки + sim-vs-draw ширина tallIconBox; mirror-sync; build 129/2.10.77
+**Продолжение T-58** (релиз один на T-58+T-59 по решению пользователя
+после ревью; правило 6 соблюдено: геометрия — отдельный коммит/гейты).
+(1) **Overlap-guard центровки строки** мерял зазор до низа NODE
+(`g = yTop - sBottom`), а не низа ПИЛЮЛИ выше: multiline-пилюля
+свисает под свой node на (up.height − s.height) ≈ 1-2 строки →
+стек тёмных боксов в колонках. Мёртвый `upY = sY + up.dy` (присваен,
+не читан) был доказательством интента. Фикс:
+`upBottom = max(sBottom, upY + up.height); g = yTop - upBottom`.
+(2) **tallIconBox sim-vs-draw:** wrap-симуляция шла по fitW, а
+TextView рисуется по min(fitW, spec.width) → в полосе
+(spec.width−2padH, fitW−2padH) симуляция давала 1 строку при
+фактических 2+ → жёсткий клип последней строки без ellipsis.
+Фикс: `wrapW = tallIconBox ? min(fitW, spec.width) : fitW` — на
+стадии симуляции preview всегда null (preview-стадия long-UGC
+запускается только когда симуляция полностью провалилась), поэтому
+условие точно зеркалит drawn-width путь.
+**Mirror-sync:** обе формулы port-нуты в tools/density_sweep_mir.py
+синхронно (byte-port дисциплина: `g = y_top - max(t_bottom, up_y+up.height)`,
+`wrap_w = min(fit_w, s.w) if tall else fit_w`).
+**Атрибуция (правило 3):** self-diff 171/171 — **0 ddy/height-движений**
+на golden-171 (фиксы срабатывают на не-golden путях: стеки колонок,
+полоса иконок-плиток); sweep PASS exit=0; unit 6/6.
+**Отложено в T-60:** Minor-6 ревьюера-2 (async showTranslation без
+siblings → двухэтажная позиционировка первой пилюли dict-miss) и
+wiring PROFILE_BTN в гейт (F) — обе меняют позиционирование вне
+golden-пути, отдельная причина.
+**Гейты:** self-diff 171/171, sweep PASS, unit 6/6, compile чисто.
+Билд 129/2.10.77, md5 `b41358d1f57b2489616f52b743375174`.
+**Live (12-30):** установка 129 → T-52-сброс подтверждён, reactivate
+через UI; стек «Цифровой ключ / Bluetooth не подключен» без overlap
+(guard-путь), плитки tallIconBox («Мои тест-драйвы», «Мои
+мероприятия») без клипа последней строки; logcat без FATAL.
+
 ## v2.10.76 (12-30) — T-58: код-ревью проекта (3 параллельных ревьюера) — фиксы сервиса/словарей/tools; геометрия отложена в T-59
 **Запрос (12-30):** «сделай ревью нашего проекта, найди баги или улучши
 существующий код». Метод: три ревьюера-сабагента параллельно (Translation
