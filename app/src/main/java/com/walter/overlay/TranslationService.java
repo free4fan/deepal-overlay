@@ -29,6 +29,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -94,7 +95,21 @@ public class TranslationService extends android.accessibilityservice.Accessibili
     private static final String CACHE_FILE = "translation_cache.json";
     private Map<String, String> dictEn = new HashMap<>();
     private Map<String, String> dictRu = new HashMap<>();
+    // Secondary lookup index: markup-stripped form of the tagged dict keys.
+    // A11y text arrives tag-stripped, so the raw tagged keys ("有<font …>…")
+    // can never hit a plain dict.get — without this index those 15 entries
+    // were unreachable and fell through to the network API (T-58 review).
+    private volatile Map<String, String> dictEnNorm = new HashMap<>();
+    private volatile Map<String, String> dictRuNorm = new HashMap<>();
     private volatile boolean dictLoaded = false;
+    // Negative cache for failed API translations: without it a persistently
+    // unreachable endpoint means an infinite retry storm on every 3s
+    // watchdog scan (T-58 review). Per-text backoff: 5 min doubling, cap 1 h.
+    private final Map<String, Integer> failCounts = new ConcurrentHashMap<>();
+    private final Map<String, Long> retryAfter = new ConcurrentHashMap<>();
+    // Texts the running batch is translating: a scan mid-batch must not
+    // re-queue them (the cache write lands only at batch end)
+    private final Set<String> inFlight = ConcurrentHashMap.newKeySet();
 
     // Static per-resource-id textSize (sp) map extracted from the decompiled
     // Deepal APK (tools/decompile_ids.py -> assets/view_profiles.json). Only
@@ -177,7 +192,7 @@ public class TranslationService extends android.accessibilityservice.Accessibili
     private int dragBoundW, dragBoundH;
     private ExecutorService translateExecutor;
     private final Runnable retryRunnable = this::retryOverlaysIfNeeded;
-    private long lastNotificationTime = 0;
+    private volatile long lastNotificationTime = 0;
     private static final Pattern HTML_PATTERN = Pattern.compile("<[^>]+>");
 
     @Override
@@ -307,8 +322,14 @@ public class TranslationService extends android.accessibilityservice.Accessibili
                 try {
                     Map<String, String> en = loadDictFromAssets("dict_zh_en.json");
                     Map<String, String> ru = loadDictFromAssets("dict_zh_ru.json");
+                    Map<String, String> enN = buildNormalizedIndex(en);
+                    Map<String, String> ruN = buildNormalizedIndex(ru);
                     dictEn = en;
                     dictRu = ru;
+                    dictEnNorm = enN;
+                    dictRuNorm = ruN;
+                    // volatile write last: publishes the four maps above to
+                    // readers that observe dictLoaded == true
                     dictLoaded = true;
                     Log.i(TAG, "Dictionary loaded: EN=" + dictEn.size() + " RU=" + dictRu.size());
                     updateNotification("Dict loaded: " + dictEn.size() + " entries");
@@ -657,6 +678,10 @@ public class TranslationService extends android.accessibilityservice.Accessibili
             toggleWm.addView(toggleButton, params);
         } catch (Exception e) {
             Log.e(TAG, "Toggle button failed: " + e.getMessage());
+            // leave the guard able to re-create: a detached-but-non-null
+            // toggleButton would never be re-added after a transient WM
+            // failure (T-58 review)
+            toggleButton = null;
         }
     }
 
@@ -693,10 +718,10 @@ public class TranslationService extends android.accessibilityservice.Accessibili
         toggleButton.setText(translationEnabled ? "ON" : "OFF");
     }
 
-    private void updateNotification(String text) {
-        if (notificationManager == null) return;
+    private boolean updateNotification(String text) {
+        if (notificationManager == null) return false;
         long now = System.currentTimeMillis();
-        if (now - lastNotificationTime < 2000) return;
+        if (now - lastNotificationTime < 2000) return false;
         lastNotificationTime = now;
         Intent intent = new Intent(this, MainActivity.class);
         PendingIntent pi = PendingIntent.getActivity(this, 0, intent,
@@ -711,14 +736,16 @@ public class TranslationService extends android.accessibilityservice.Accessibili
             .build();
 
         notificationManager.notify(NOTIFICATION_ID, notification);
+        return true;
     }
 
-    private String lastNotifText = "";
+    private volatile String lastNotifText = "";
 
     private void updateNotificationOnce(String text) {
         if (text.equals(lastNotifText)) return;
-        lastNotifText = text;
-        updateNotification(text);
+        // consume the dedup key ONLY on a successful post: a throttled post
+        // would otherwise swallow the status line forever (T-58 review)
+        if (updateNotification(text)) lastNotifText = text;
     }
 
     @Override
@@ -775,9 +802,9 @@ public class TranslationService extends android.accessibilityservice.Accessibili
     private boolean isTargetPackage(String packageName) {
         if (packageName == null) return false;
         return prefs.getBoolean("scan_all", false)
-            || packageName.contains("deepal")
-            || packageName.contains("changan")
-            || packageName.contains("cn.app");
+            || packageName.equals("deepal.com.cn.app")
+            || packageName.startsWith("deepal.com.cn.")
+            || packageName.contains("changan");
     }
 
     private void scanWindow() {
@@ -869,7 +896,16 @@ public class TranslationService extends android.accessibilityservice.Accessibili
 
         // On language change reconcile() swaps texts atomically — no clearAll
         // (cache is kept per-language)
-        final Map<String, String> dict = (targetLang == 0) ? dictEn : dictRu;
+        // Volatile flag read FIRST: it synchronizes-with the dict loader's
+        // write, so the plain dictEn/dictRu reads that follow are guaranteed
+        // to see the loaded maps. Capturing before the volatile read could
+        // legally observe dictLoaded == true together with a stale empty map
+        // (JMM ordering, T-58 review).
+        final boolean dictReady = dictLoaded;
+        final Map<String, String> dict = dictReady
+            ? ((targetLang == 0) ? dictEn : dictRu) : null;
+        final Map<String, String> normDict = dictReady
+            ? ((targetLang == 0) ? dictEnNorm : dictRuNorm) : null;
         final Map<String, String> cache = (targetLang == 0) ? cacheEn : cacheRu;
 
         float density = getResources().getDisplayMetrics().density;
@@ -882,8 +918,12 @@ public class TranslationService extends android.accessibilityservice.Accessibili
             String raw = node.text;
             String norm = normalizeForKey(raw);
 
-            String result = dictLoaded ? dict.get(raw) : null;
-            if (result == null && norm != null) result = dictLoaded ? dict.get(norm) : null;
+            String result = dict != null ? dict.get(raw) : null;
+            if (result == null && norm != null && dict != null) result = dict.get(norm);
+            // tagged dict keys: a11y text arrives tag-stripped, consult the
+            // normalized secondary index (T-58 review)
+            if (result == null && normDict != null)
+                result = normDict.get(raw.replaceAll("\\s+", " ").trim());
             if (result == null) {
                 result = cacheGet(cache, raw);
                 if (result == null && norm != null) result = cacheGet(cache, norm);
@@ -935,6 +975,12 @@ public class TranslationService extends android.accessibilityservice.Accessibili
         if (!toTranslate.isEmpty()) {
             synchronized (translateQueue) {
                 for (TextNodeInfo node : toTranslate) {
+                    // in-flight in the running batch -> its cache write lands
+                    // at batch end; re-queueing now would translate twice
+                    if (inFlight.contains(node.text)) continue;
+                    // negative cache: respect the backoff of failed texts
+                    Long after = retryAfter.get(node.text);
+                    if (after != null && System.currentTimeMillis() < after) continue;
                     if (queuedTexts.add(node.text)) {
                         translateQueue.add(node);
                     }
@@ -951,6 +997,21 @@ public class TranslationService extends android.accessibilityservice.Accessibili
     private static String normalizeForKey(String s) {
         if (s == null || s.indexOf('<') < 0) return null;
         return HTML_PATTERN.matcher(s).replaceAll("").replaceAll("\\s+", " ").trim();
+    }
+
+    // Markup-stripped, whitespace-collapsed index of the tagged dict keys;
+    // values are stripped too so pills never render raw <font>/<a> markup
+    private static Map<String, String> buildNormalizedIndex(Map<String, String> src) {
+        Map<String, String> out = new HashMap<>();
+        for (Map.Entry<String, String> e : src.entrySet()) {
+            String k = e.getKey();
+            if (k == null || k.indexOf('<') < 0) continue;
+            String nk = HTML_PATTERN.matcher(k).replaceAll("").replaceAll("\\s+", " ").trim();
+            if (nk.isEmpty()) continue;
+            String v = e.getValue() == null ? "" : e.getValue();
+            out.put(nk, HTML_PATTERN.matcher(v).replaceAll("").trim());
+        }
+        return out;
     }
 
     private void collectChineseNodes(AccessibilityNodeInfo node, List<TextNodeInfo> result) {
@@ -1194,6 +1255,7 @@ public class TranslationService extends android.accessibilityservice.Accessibili
             queuedTexts.clear();
         }
         translating = true;
+        for (TextNodeInfo n : batch) inFlight.add(n.text);
 
         int targetLang = prefs.getInt("target_lang", 0);
         final String langCode = (targetLang == 0) ? "en" : "ru";
@@ -1205,20 +1267,31 @@ public class TranslationService extends android.accessibilityservice.Accessibili
                     if (Thread.currentThread().isInterrupted()) break;
                     try {
                         String result = translateText(node.text, langCode);
+                        if (result == null || result.isEmpty())
+                            throw new IOException("empty translation");
                         if (result != null && node.text.contains("深蓝")) {
                             result = fixBrand(result, langCode);
                         }
                         node.translated = result;
                         cachePut(cache, node.text, result);
                         translateCount++;
+                        failCounts.remove(node.text);
+                        retryAfter.remove(node.text);
                     } catch (Exception e) {
                         Log.e(TAG, "Translate error: " + e.getMessage());
+                        // negative cache with escalating backoff (5 min
+                        // doubling, cap 1 h): else the 3s watchdog re-queues
+                        // the same failing text forever (T-58 review)
+                        int n = failCounts.merge(node.text, 1, Integer::sum);
+                        retryAfter.put(node.text, System.currentTimeMillis()
+                            + Math.min(3600000L, 300000L * (1L << Math.min(4, n - 1))));
                     }
                 }
                 // LRU evicts the least-recently-used entries automatically —
                 // no more full-cache reset that would drop fresh translations
             } finally {
                 translating = false;
+                for (TextNodeInfo n : batch) inFlight.remove(n.text);
                 try {
                     savePersistentCache();
                 } catch (Exception e) {

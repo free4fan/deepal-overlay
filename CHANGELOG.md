@@ -1,5 +1,58 @@
 # Changelog
 
+## v2.10.76 (12-30) — T-58: код-ревью проекта (3 параллельных ревьюера) — фиксы сервиса/словарей/tools; геометрия отложена в T-59
+**Запрос (12-30):** «сделай ревью нашего проекта, найди баги или улучши
+существующий код». Метод: три ревьюера-сабагента параллельно (Translation
+Service; InlineOverlayManager+ProfileAlign; MainActivity+tools), каждое
+замечание верифицировано personally чтением цитируемого кода до фикса.
+**Фиксы (не-геометрия, этот релиз):**
+(1) **Словарь:** EN-гэп `一键添加` (ключ жил только в RU с 5e38a83 —
+EN-пользователь получал runtime-Google вместо словаря) → добавлен;
+паритет 5736/5736; `extract_strings.py` и `translate_batch.py` теперь
+печатают EN/RU parity-drift (класс гэпа жил 20+ билдов незамеченным).
+(2) `translate_batch.py`: атомарный save (tmp+os.replace — kill mid-write
+резал продакшн-словарь), empty-value = missing, parity-отчёт, exit 1 при
+ошибках (раньше всегда 0 — механизм, которым гэп уехал в релиз).
+(3) `improve_translations.py`: запись под RAW-ключом (9 whitespace/NBSP-
+ключей dictionaries иначе задублируются stripped-ключами со stale
+значениями), без trailing newline (шум в clean-diff гейтах).
+(4) `fetch_deepal_apk.py`: валидация `.apk`-артефакта (тихий `.ipa`-
+сценарий), fail при двух android-кандидатах, None-гарды ответа API.
+(5) **Manifest:** `<queries>` для `deepal.com.cn.app` (getLaunchIntent
+на API 30+ без него null), убран неиспользуемый FOREGROUND_SERVICE
+(startForeground=0), `allowBackup=false` — кэш 20k строк скрейпа
+(translation_cache.json) не уезжает в облачный/D2D-бэкап.
+(6) proguard: `-keepattributes SourceFile,LineNumberTable`.
+(7) **TranslationService:** secondary-индекс tagged-ключей словаря
+(15 ключей с `<font>`/`<a>` были недостижимы — node.text приходит без
+тегов → normalizeForKey null → всё в сеть; индекс strip+collapse ключей
+И значений); JMM-порядок (capture dictEn/dictRu ПОСЛЕ volatile-чтения
+dictLoaded — иначе легально observable stale empty map); negative-cache
++ backoff (5 мин ×2, кап 1 ч) + inFlight-гард (retry-шторм на
+недоступном API вечно + двойной перевод mid-batch); `toggleButton=null`
+в catch (detached-ноль не пересоздавался); notif dedup-ключ тратится
+только при успешном post; volatile notif-поля; isTargetPackage
+ужесточён (equals/startsWith вместо contains("cn.app")).
+(8) **InlineOverlayManager:** ключ bg-кэша включает radius (stadium-радиус
+застывал при drift-reuse между высотойми); Gravity.START→LEFT в окне и
+текстовой гравитации (RTL-locale-информация, pills всегда LTR); комментарий
+PROFILE_BTN приведён в соответствие коду (reserved — wiring это геометрия).
+**Отложено в T-59 (геометрия, правило 6 «словарь и геометрия — разные
+релизы»):** Important-1 ревьюера-2 (guard центровки строки меряет низ
+NODE вместо низа ПИЛЮЛИ; мёртвый `upY` доказывает интент — overlap до
+~2 строк), Important-2 (tallIconBox: sim шириной fitW при draw
+min(fitW,spec.width) → клип последней строки в узкой полосе),
+Minor-6 (async showTranslation без siblings → двухэтажная позиционировка
+первой пилюли), wiring PROFILE_BTN в гейт (F). Требуют mirror-sync +
+re-baseline golden с per-node attribution ddy-движений.
+**Гейты:** self-diff 171/171 (формулы не тронуты), sweep PASS exit=0,
+unit 6/6, compile чисто. Билд 128/2.10.76, md5 `f9df933405075c2b719de9db48f1696e`.
+**Live (12-30):** установка 128 → подтверждён T-52-сброс ON→OFF при
+рестарте процесса (переактивация через UI/кнопку), «Мой»-таб переведён
+полностью, logcat без FATAL; тап-инцидент: слепой тап по позиции
+плавающей кнопки выключил перевод (кнопка = toggle) — поведение по
+проекту, не баг.
+
 ## v2.10.75 (12-30) — T-57: Deepal v1.10.8 (code 1920) — словарь +34 (реферальная система), APK скачан self-service
 **Запрос (12-30):** «появилась новая версия программы, надо обновить
 нашу». APK скачан **без участия пользователя** — первым прогоном

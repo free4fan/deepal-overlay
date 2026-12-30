@@ -3,11 +3,20 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- package visibility (API 30+): MainActivity's getLaunchIntentForPackage
+         for the Deepal app returns null without this (T-58 review) -->
+    <queries>
+        <package android:name="deepal.com.cn.app" />
+    </queries>
 
+    <!-- allowBackup=false: the service caches up to 20k CJK strings
+         scraped from the car app (files/translation_cache.json); with
+         backup on by default they would leave the device via cloud/D2D
+         backup (T-58 review decision). Prefs lost on restore are trivial
+         (lang/theme/toggle pos) and T-52 resets ON after reboot anyway. -->
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="Deepal Translate"
         android:supportsRtl="true"

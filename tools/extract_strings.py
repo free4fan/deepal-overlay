@@ -98,10 +98,17 @@ def main():
         dict_ru = json.load(f)
 
     missing = sorted(s for s in strings if s not in dict_en or s not in dict_ru)
-    removed = sorted(k for k in dict_en if k not in strings)
+    removed = sorted((set(dict_en) | set(dict_ru)) - set(strings))
     print(f"Dict entries: {len(dict_en)} EN / {len(dict_ru)} RU")
     print(f"NEW (in APK, not in dict): {len(missing)}")
     print(f"GONE (in dict, not in APK): {len(removed)}")
+    # EN/RU key-set parity: a one-sided gap once shipped a missing EN
+    # translation unnoticed for 20+ builds (T-58 review)
+    only_ru = sorted(set(dict_ru) - set(dict_en))
+    only_en = sorted(set(dict_en) - set(dict_ru))
+    if only_ru or only_en:
+        print(f"PARITY DRIFT: only RU: {len(only_ru)} {only_ru[:5]} | "
+              f"only EN: {len(only_en)} {only_en[:5]}")
 
     for s in missing:
         print(f"  + {s}")

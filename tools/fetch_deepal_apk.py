@@ -86,12 +86,14 @@ def main():
         sys.exit(f"FATAL: API error: {resp.get('code')} {resp.get('message')}")
 
     # both platform entries share packageName deepal.com.cn.app; the android
-    # slot is appType==1 with a url
+    # slot is appType==1 with an .apk url. Last-match-wins would silently
+    # grab a wrong artifact if the API ever doubles the slot -> fail loudly.
+    data = resp.get("data") or {}
     android = None
     seen = []
-    for plat, pkgs in resp.get("data", {}).items():
-        for pkg, entries in pkgs.items():
-            for e in entries:
+    for plat, pkgs in data.items():
+        for pkg, entries in (pkgs or {}).items():
+            for e in (entries or []):
                 rec = {
                     "version": e.get("appVersion"),
                     "url": e.get("url"),
@@ -100,7 +102,11 @@ def main():
                     "pkg": pkg,
                 }
                 seen.append(rec)
-                if e.get("appType") == 1 and rec["url"]:
+                url = rec["url"] or ""
+                if e.get("appType") == 1 and url.endswith(".apk"):
+                    if android is not None:
+                        sys.exit("FATAL: multiple android apk candidates: "
+                                 + json.dumps(seen, ensure_ascii=False))
                     android = rec
     if not android:
         sys.exit(f"FATAL: no android apk in API response: {json.dumps(seen, ensure_ascii=False)}")

@@ -6,6 +6,43 @@
 dark_overlay=off).
 
 ## Активные
+- **Т-59. Геометрия-фиксы из код-ревью (12-30, из T-58 ревьюера-2):
+  overlap-guard строки, sim-vs-draw ширина tallIconBox, siblings в
+  async showTranslation, wiring PROFILE_BTN в гейт (F).**
+  ВАЖНО (правило 6): геометрия и словарь — разные релизы; эти правки
+  меняют ddy/высоты пилюль → mirror-sync (tools/density_sweep_mir.py —
+  byte-port формулы) + re-baseline golden с per-node attribution всех
+  ddy-движений + sweep/self-diff до ship. Фиксы: (1) guard центровки
+  строки меряет `g = yTop - sBottom` (низ NODE) вместо низа ПИЛЮЛИ
+  выше (`upY + up.height`; мёртвый `upY` в InlineOverlayManager ~1417
+  доказывает интент) → overlap до ~2 строк в стеках колонок;
+  (2) tallIconBox&&!completeBlock: wrapW=fitW при draw
+  min(fitW,spec.width) → sim 1 строка при фактических 2+ → клип
+  последней строки без ellipsis (узкая полоса
+  (spec.width−2padH, fitW−2padH)); (3) async showTranslation
+  (TranslationService ~1246) звонит с siblings=null → первая пилюля
+  dict-miss узла без neighbor-клампов → visible jump до следующего
+  reconcile; (4) PROFILE_BTN computed но не consumed (только
+  PROFILE_CENTER в ~1349) — wiring = геометрия, сейчас comment
+  помечен reserved.
+- **Т-58. Код-ревью проекта (12-30, запрос «сделай ревью нашего
+  проекта, найди баги или улучши существующий код»; билд 128/2.10.76)
+  — ЗАКРЫТО (12-30, live-спот-чек).** Три ревьюера-сабагента
+  параллельно (TranslationService 1519 строк; InlineOverlayManager+
+  ProfileAlign 1767; MainActivity+manifest+tools); все замечания
+  верифицированы personally до фикса. Фиксы не-геометрии: EN-гэп
+  `一键添加` (паритет 5736/5736 + parity-отчёты в extract/translate);
+  atomic save + exit-code в translate_batch; raw-key write-back +
+  без trailing newline в improve_translations; .apk-валидация +
+  None-гарды в fetch_deepal_apk; manifest (<queries>, −FOREGROUND_
+  SERVICE, allowBackup=false); proguard keepattributes;
+  TranslationService (tagged-ключи через secondary-индекс, JMM-
+  порядок dictLoaded, negative-cache+backoff+inFlight, toggleButton
+  в catch, notif dedup/volatile, isTargetPackage ужесточён);
+  InlineOverlayManager (bg-ключ с radius, START→LEFT, comment
+  PROFILE_BTN). Отложено в T-59: 2 Important + Minor-6 + PROFILE_BTN
+  wiring (геометрия). Gates: self-diff 171/171, sweep PASS, unit
+  6/6. Live: T-52-сброс подтверждён, «Мой» переведён, FATAL нет.
 - **Т-57. Deepal v1.10.8 (code 1920) — словари +34 (реферальная
   система), APK скачан self-service (12-30, запрос «появилась новая
   версия программы, надо обновить нашу»; билд 127/2.10.75)

@@ -5733,5 +5733,6 @@
   "邀请码获取失败，请重试": "Failed to get the invitation code. Please try again.",
   "邀请规则": "Invitation rules",
   "链接生成失败，请重试": "Link generation failed. Please try again.",
-  "链接邀请": "Link invitation"
+  "链接邀请": "Link invitation",
+  "一键添加": "Add"
 }

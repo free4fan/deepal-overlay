@@ -122,11 +122,13 @@ public class InlineOverlayManager {
     private final Set<String> startLockedIds;
     private final Map<String, Integer> realFontSp;
     // Step-4: the single per-id alignment verdict (see ProfileAlign). Frame 1
-    // wires it into computeLayout's single-line placement: PROFILE_CENTER and
-    // PROFILE_BTN beat the px gates, PROFILE_START is what isStartLocked
-    // already is, MIXED/NONE keep the px gates as deciders. Built from the
-    // id profile at load time; an empty classifier (asset load failure)
-    // returns NONE for every id — identical behavior to pre-step-4.
+    // wires it into computeLayout's single-line placement: PROFILE_CENTER
+    // beats the px gates; PROFILE_START is what isStartLocked already is;
+    // PROFILE_BTN/MIXED/NONE keep the px gates as deciders (PROFILE_BTN is
+    // reserved -- wiring it into gate (F) is a geometry change, tracked as
+    // T-59). Built from the id profile at load time; an empty classifier
+    // (asset load failure) returns NONE for every id — identical behavior to
+    // pre-step-4.
     private final ProfileAlign alignClassifier;
     private final Map<String, TextView> activeViews = new HashMap<>();
     private final Map<TextView, Long> lastSeenMs = new HashMap<>();
@@ -552,7 +554,7 @@ public class InlineOverlayManager {
 
         params.x = parseX(spec.key) + layout.dx;
         params.y = parseY(spec.key) + layout.dy;
-        params.gravity = Gravity.TOP | Gravity.START;
+        params.gravity = Gravity.TOP | Gravity.LEFT;
         // T-41 (DESIGN.md, 10-26): the user's alpha (1.0f default; 0.8f for
         // the "Translucent overlay" mode). No cap on this window type — see
         // the T-40 comment above; updateParams() keeps existing windows in
@@ -1029,7 +1031,7 @@ public class InlineOverlayManager {
         } else {
             gravity = spec.centered && !wideRow
                 ? Gravity.CENTER
-                : Gravity.CENTER_VERTICAL | Gravity.START;
+                : Gravity.CENTER_VERTICAL | Gravity.LEFT;
         }
         // A carousel mid-slide leaves a node partially in: the widest the pill
         // may grow is the gap to the next node (~40px), so only a single
@@ -1567,7 +1569,10 @@ if (ddx == 0 && est > 0 && width > est
     // stadiums and a 6dp-corner pill hugging them shows gray fill in
     // the four corners).
     private void applyBackground(TextView tv, int color, int radius) {
-        long key = ((long) color << 1) | (radius >= 0 ? 1 : 0);
+        // radius goes INTO the key: a drift-reused view moving between
+        // heights (F button h=102 -> F2 chip h=79) with the same color
+        // would otherwise keep the stale corner radius (T-58 review)
+        long key = ((long) color << 32) | (radius & 0xFFFFFFFFL);
         Long current = bgColors.get(tv);
         if (current != null && current.longValue() == key) return;
         GradientDrawable bg = new GradientDrawable();

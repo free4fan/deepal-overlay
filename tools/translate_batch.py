@@ -38,8 +38,12 @@ def load_dict(path):
     return {}
 
 def save_dict(path, d):
-    with open(path, "w", encoding="utf-8") as f:
+    # atomic: tmp + os.replace (pattern from improve_translations.py) -- a
+    # kill mid-write must not truncate the production dict
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(d, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
 
 def main():
     with open(INPUT_FILE, "r", encoding="utf-8") as f:
@@ -62,7 +66,7 @@ def main():
         en_val = dict_en.get(s)
         ru_val = dict_ru.get(s)
 
-        if en_val is None:
+        if not en_val:
             en_val = translate(s, "en")
             if en_val:
                 dict_en[s] = en_val
@@ -70,7 +74,7 @@ def main():
                 errors += 1
             time.sleep(DELAY)
 
-        if ru_val is None:
+        if not ru_val:
             ru_val = translate(s, "ru")
             if ru_val:
                 dict_ru[s] = ru_val
@@ -92,6 +96,17 @@ def main():
     save_dict(DICT_ZH_EN, dict_en)
     save_dict(DICT_ZH_RU, dict_ru)
     print(f"\nDone! EN: {len(dict_en)}, RU: {len(dict_ru)}, Errors: {errors}")
+    # EN/RU key-set parity: a drift here once shipped a missing EN key
+    # unnoticed for 20+ builds (T-58 review)
+    only_ru = sorted(set(dict_ru) - set(dict_en))
+    only_en = sorted(set(dict_en) - set(dict_ru))
+    if only_ru or only_en:
+        print(f"PARITY DRIFT: only RU: {len(only_ru)} {only_ru[:5]} | "
+              f"only EN: {len(only_en)} {only_en[:5]}")
+    else:
+        print("Parity: EN/RU key sets identical")
+    if errors:
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()

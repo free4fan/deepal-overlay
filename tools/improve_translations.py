@@ -493,8 +493,9 @@ def load_dict(path: Path) -> dict:
 def save_dict(path: Path, data: dict) -> None:
     tmp = path.with_suffix(path.suffix + ".tmp")
     with open(tmp, "w", encoding="utf-8") as f:
+        # no trailing newline: shipped dicts have none, and a stray last-line
+        # diff would pollute every clean-diff gate in the project
         json.dump(data, f, ensure_ascii=False, indent=2)
-        f.write("\n")
     os.replace(tmp, path)  # атомарно
 
 
@@ -631,8 +632,9 @@ def _repair_cjk(text: str, lang: str) -> str | None:
 def collect_targets(mode: str, lang: str, data: dict) -> list[dict]:
     targets = []
     for zh, cur in data.items():
-        zh = (zh or "").strip()
-        cur = (cur or "").strip()
+        raw_key = zh  # dicts contain 9 whitespace/NBSP keys: write back under
+        zh = (zh or "").strip()   # the RAW key, else we'd create duplicate
+        cur = (cur or "").strip()  # stripped entries and leave the stale one
         if not zh or not has_cjk(zh):
             continue
         if mode == "defective":
@@ -642,7 +644,7 @@ def collect_targets(mode: str, lang: str, data: dict) -> list[dict]:
             if not is_over(lang, zh, cur):
                 continue
         # "all" — всё
-        targets.append({"zh": zh, "cur": cur})
+        targets.append({"key": raw_key, "zh": zh, "cur": cur})
     return targets
 
 
@@ -930,7 +932,7 @@ def run_lang(lang: str, mode: str, limit: int | None, dry_run: bool,
         logger.info("[%s/%s] batch %d/%d: %.1fs ok=%d rejected=%d",
                     lang, mode, bi, len(chunks), dt, n_ok, len(chunk) - n_ok)
         for it, value, reason in results:
-            key = it["zh"]
+            key = it["key"]
             if value is not None:
                 if value != (it["cur"] or "").strip():
                     data[key] = value
