@@ -823,24 +823,33 @@ public class InlineOverlayManager {
                     && shownLines >= impliedLines - 0.6f;
                 boolean singleLineNode = est > 0 && estimatePx > 0
                     && spec.height <= 1.9f * estimatePx;
-                // Simulate the wrap at the DRAWN width for every tallIconBox
-                // node: the TextView wraps at the window width, which the
-                // width path below sets to min(fitW, spec.width) for
-                // non-preview pills — simulating at the wider fitW counted
-                // fewer lines than wrap and the last line hard-clipped
-                // (keyless-driving dialog: 7 lines budgeted, 8 wrapped at
-                // 748px). The preview caption stage (long-UGC branch below)
-                // only runs when this simulation failed outright, so at this
-                // point preview is always null and the condition mirrors the
-                // drawn-width path exactly (T-58 review).
-                float wrapW = tallIconBox ? Math.min(fitW, spec.width) : fitW;
+                // Simulate the wrap at the DRAWN width first: the TextView
+                // wraps at the window width, which the width path below sets
+                // to min(fitW, spec.width) for non-preview pills — simulating
+                // at the wider fitW counted fewer lines than wrap and the
+                // last line hard-clipped (keyless-driving dialog: 7 lines
+                // budgeted, 8 wrapped at 748px). A long text that cannot
+                // wrap at the narrow width within budget falls back to fitW
+                // (pre-T-59 behavior) BEFORE the preview stage: the
+                // narrow-width-only version regressed long address pills
+                // (tvDes) into an ellipsized 3-line preview at a big font
+                // (live report 12-30, build 129). The preview caption stage
+                // (long-UGC branch below) only runs when BOTH passes fail,
+                // so at the wrap point preview is always null and the first
+                // pass mirrors the drawn-width path exactly.
                 float fs = textSizePx;
-                while (fs >= floorPx && (wrapLines = wrapLineCount(spec.text,
-                        wrapW, fs, completeBlock ? WRAP_MAX_LINES
-                            : singleLineNode ? Math.min(2, lineBudget(maxPillH, fs, dm.density))
-                                            : lineBudget(maxPillH, fs, dm.density),
-                        maxPillH, dm.density)) == 0) {
-                    fs -= 1f;
+                for (int pass = 0;
+                     pass < (tallIconBox ? 2 : 1) && wrapLines == 0; pass++) {
+                    float wrapW = (pass == 0 && tallIconBox)
+                        ? Math.min(fitW, spec.width) : fitW;
+                    fs = textSizePx;
+                    while (fs >= floorPx && (wrapLines = wrapLineCount(spec.text,
+                            wrapW, fs, completeBlock ? WRAP_MAX_LINES
+                                : singleLineNode ? Math.min(2, lineBudget(maxPillH, fs, dm.density))
+                                                : lineBudget(maxPillH, fs, dm.density),
+                            maxPillH, dm.density)) == 0) {
+                        fs -= 1f;
+                    }
                 }
                 if (wrapLines > 0) {
                     // Readable wrap found at fs: apply it.

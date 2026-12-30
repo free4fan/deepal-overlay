@@ -429,19 +429,26 @@ def compute_layout(s, word_wrap, siblings, ctx, trail=None, allow_deep=True,
                         and implied >= 2.5 and shown >= jf(implied - 0.6))
             single_node = (est > 0 and estimate_px > 0
                            and s.h <= jf(1.9 * estimate_px))
-            wrap_w = min(fit_w, s.w) if tall else fit_w
             fs = text_px
             wl = 0
-            while fs >= jf(9.0 * d):              # WRAP_FLOOR_SP px
-                wl = _budget_wrap(s.text, wrap_w, fs,
-                                  8 if complete else
-                                  (min(2, line_budget(max_pill_h, fs, d))
-                                   if single_node
-                                   else line_budget(max_pill_h, fs, d)),
-                                  max_pill_h, d)
+            # two-pass (T-61): pass 0 at the DRAWN width (clip fix), pass 1
+            # at fitW (pre-T-59 fallback for long texts that cannot wrap at
+            # the narrow width) — preview stage stays last resort
+            for p in range(2 if tall else 1):
+                wrap_w = min(fit_w, s.w) if (p == 0 and tall) else fit_w
+                fs = text_px
+                while fs >= jf(9.0 * d):              # WRAP_FLOOR_SP px
+                    wl = _budget_wrap(s.text, wrap_w, fs,
+                                      8 if complete else
+                                      (min(2, line_budget(max_pill_h, fs, d))
+                                       if single_node
+                                       else line_budget(max_pill_h, fs, d)),
+                                      max_pill_h, d)
+                    if wl != 0:
+                        break
+                    fs = jf(fs - 1.0)
                 if wl != 0:
                     break
-                fs = jf(fs - 1.0)
             wrap_lines = wl
             if wrap_lines > 0:
                 text_px = fs
